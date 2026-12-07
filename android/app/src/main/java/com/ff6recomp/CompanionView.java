@@ -38,7 +38,7 @@ import java.util.Map;
  * world map; items in fields: tap one, then who gets it, and the game uses it), Party (a member's
  * stats, gear and esper), Map (the route walked this session), Items, Key items and Extras (the
  * boosters and the collections the game keeps: espers, Bushido, Blitzes, Lores, Rages, Dances) and
- * Guide (the ffvi-perfect-run.web.app 100% checklist, in a WebView that Companion lays over the panel).
+ * Guide (the ffvi-perfect-run.web.app 100% checklist, zone by zone, from GuideData).
  *
  * The game thread writes a JSON snapshot ten times a second (src/host/ff6_companion.c); this view
  * polls it on the UI thread and redraws when it changes. It shares the launcher's navy panels,
@@ -116,14 +116,17 @@ final class CompanionView extends View {
     private int scrolledView = -1;
     private int battleRequest, battleDone;
     private int pickItem = -1;                    // the field item waiting for who gets it
-    /** Where the Guide tab's web page goes (Companion places a WebView there); null hides it. */
-    java.util.function.Consumer<RectF> guide = r -> { };
+    private List<GuideRow> guideRows;            // the open zone's rows, built once per zone
+    private int guideRowsZone = -1;
 
     static final class Session {
         final Map<Integer, Route> routes = new LinkedHashMap<>();
         volatile CompanionData data = new CompanionData();
         CompanionArt art;
         int tab = TAB_AUTO, member = -1;
+        volatile GuideData guide;
+        int guideZone = -1;                      // the Guide tab's open zone, -1 for the zone list
+        float guideListScroll;
         private boolean loading;
 
         void load(String gameDir, String profile) {
@@ -181,6 +184,10 @@ final class CompanionView extends View {
         });
         pinch.setQuickScaleEnabled(false);
         setBackgroundColor(Color.BLACK);
+        if (session.guide == null) {
+            Context app = c.getApplicationContext();
+            new Thread(() -> session.guide = GuideData.load(app), "FF6 guide").start();
+        }
     }
 
     void start() {
@@ -314,7 +321,6 @@ final class CompanionView extends View {
         listRect.setEmpty();
         c.drawColor(Ff6Menu.BACKDROP);
         if (!ready()) {
-            guide.accept(null);
             label(c, "Companion", w / 2, h / 2 - 18 * u, 46 * u, GOLD, Paint.Align.CENTER, title);
             label(c, "Start or load a game to see your party.", w / 2, h / 2 + 35 * u,
                     26 * u, DIM, Paint.Align.CENTER, regular);
@@ -402,7 +408,6 @@ final class CompanionView extends View {
             scroll = 0;
         }
         RectF in = new RectF(panel.left + 20 * u, panel.top + 16 * u, panel.right - 20 * u, panel.bottom - 16 * u);
-        guide.accept(view == TAB_GUIDE ? new RectF(panel.left + 6 * u, panel.top + 6 * u, panel.right - 6 * u, panel.bottom - 6 * u) : null);
         c.save();
         c.clipRect(panel.left + 4 * u, panel.top + 4 * u, panel.right - 4 * u, panel.bottom - 4 * u);
         contentH = 0;
@@ -415,9 +420,7 @@ final class CompanionView extends View {
             case TAB_KEYS: drawKeys(c, in, u); break;
             case TAB_EXTRAS: drawExtras(c, in, u); break;
             case SHOW_JOURNAL: drawJournal(c, in, u); break;
-            case TAB_GUIDE:                      // shows until the page covers it
-                label(c, "Loading the guide…", in.centerX(), in.centerY(), 28 * u, DIM, Paint.Align.CENTER, regular);
-                break;
+            case TAB_GUIDE: drawGuide(c, in, u); break;
         }
         c.restore();
         if (pickItem >= 0) {
@@ -1059,6 +1062,276 @@ final class CompanionView extends View {
             if (row.intersect(listRect)) hits.add(new Hit(row, () -> viewRoute(id), false));
         }
         contentH = count * rh;
+    }
+
+    // ---- the Guide tab -------------------------------------------------------------------------
+
+    /** A line of a zone's checklist: a heading (with its All/None keys), text, or a tickable entry. */
+    private static final class GuideRow {
+        static final int HEAD = 0, TEXT = 1, CHECK = 2;
+        final int kind, color;
+        final String main, sub, key;
+        final List<String> all;
+
+        GuideRow(int kind, String main, String sub, String key, int color, List<String> all) {
+            this.kind = kind;
+            this.main = main;
+            this.sub = sub;
+            this.key = key;
+            this.color = color;
+            this.all = all;
+        }
+    }
+
+    private void drawGuide(Canvas c, RectF in, float u) {
+        GuideData g = session.guide;
+        if (g == null) {
+            empty(c, in, "Loading the guide…", u);
+        } else if (g.zones == null || g.zones.length() == 0) {
+            empty(c, in, "No guide data: run tools/prepare_guide.py and rebuild", u);
+        } else if (session.guideZone >= 0 && session.guideZone < g.zones.length()) {
+            drawGuideZone(c, in, g, g.zones.optJSONObject(session.guideZone), u);
+        } else {
+            drawGuideList(c, in, g, u);
+        }
+    }
+
+    private static int pct(int[] nd) {
+        return nd[1] <= 0 ? 0 : Math.min(100, Math.round(100f * nd[0] / nd[1]));
+    }
+
+    /** The totals across the game, then every zone with its progress; tap one to open it. */
+    private void drawGuideList(Canvas c, RectF in, GuideData g, float u) {
+        int[][] p = g.progress();
+        int overall = (pct(p[0]) + pct(p[1]) + pct(p[2]) + pct(p[3])) / 4;
+        String[] names = {"Overall", "Bestiary", "Chests (" + GuideData.CHEST_GOAL + " count)", "Hidden", "Map dots"};
+        float gap = 16 * u, cw = (in.width() - 4 * gap) / 5;
+        for (int i = 0; i < 5; i++) {
+            float x = in.left + i * (cw + gap);
+            int[] nd = i == 0 ? new int[]{overall, 100} : p[i - 1];
+            boolean done = nd[0] >= nd[1] && nd[1] > 0;
+            String value = i == 0 ? overall + "%" : nd[0] + " / " + nd[1];
+            label(c, names[i], x, in.top + 22 * u, fit(names[i], cw, 21 * u, regular), LABEL, Paint.Align.LEFT, regular);
+            label(c, value, x, in.top + 56 * u, fit(value, cw, 28 * u, bold), done ? GOLD : TEXT, Paint.Align.LEFT, bold);
+            bar(c, x, in.top + 68 * u, cw, 8 * u, nd[1] <= 0 ? 0 : (double) nd[0] / nd[1], done ? GOLD : HP_BAR);
+        }
+        listRect.set(in.left, in.top + 92 * u, in.right, in.bottom);
+        rowLine(c, in.left, in.right, listRect.top, u);
+        float rh = 78 * u, start = listRect.top - scroll, barW = 140 * u;
+        int n = g.zones.length();
+        for (int i = 0; i < n; i++) {
+            float y = start + i * rh;
+            if (y + rh < listRect.top || y > listRect.bottom) continue;
+            JSONObject z = g.zones.optJSONObject(i);
+            int[] d = g.zoneDone(z);
+            boolean done = d[1] > 0 && d[0] == d[1], ponr = z.optBoolean("ponr"), once = z.optBoolean("oneTime");
+            String name = (i + 1) + ". " + z.optString("name");
+            label(c, ellipsize(name, in.width() - barW - 40 * u, 27 * u, regular), in.left, y + 34 * u, 27 * u,
+                    done ? GOLD : TEXT, Paint.Align.LEFT, regular);
+            String tags = ("WoB".equals(z.optString("world")) ? "World of Balance" : "World of Ruin")
+                    + (ponr ? " · Point of no return" : once ? " · One-time area" : "");
+            label(c, tags, in.left, y + 64 * u, 21 * u, ponr || once ? HP_LOW : LABEL, Paint.Align.LEFT, regular);
+            if (d[1] > 0) {
+                label(c, d[0] + " / " + d[1], in.right, y + 34 * u, 24 * u, done ? GOLD : LABEL, Paint.Align.RIGHT, regular);
+                bar(c, in.right - barW, y + 50 * u, barW, 8 * u, (double) d[0] / d[1], done ? GOLD : HP_BAR);
+            }
+            rowLine(c, in.left, in.right, y + rh, u);
+            int zone = i;
+            RectF row = new RectF(in.left, y, in.right, y + rh);
+            if (row.intersect(listRect)) hits.add(new Hit(row, () -> {
+                session.guideListScroll = scroll;
+                session.guideZone = zone;
+                scroll = 0;
+                invalidate();
+            }, true));
+        }
+        contentH = n * rh;
+    }
+
+    /** One zone: its story, then map dots, recruits, espers, Lores, chests, hidden items and bestiary. */
+    private void drawGuideZone(Canvas c, RectF in, GuideData g, JSONObject z, float u) {
+        RectF back = new RectF(in.left, in.top, in.left + 150 * u, in.top + 56 * u);
+        deckButton(c, back, false, pressedOn(back), u);
+        label(c, "‹ Zones", back.centerX(), back.centerY() + 9 * u, 26 * u, TEXT, Paint.Align.CENTER, bold);
+        hits.add(new Hit(back, () -> {
+            session.guideZone = -1;
+            scroll = session.guideListScroll;
+            invalidate();
+        }, true));
+        int[] d = g.zoneDone(z);
+        String count = d[1] > 0 ? d[0] + " / " + d[1] : "";
+        text.setTextSize(24 * u);
+        float countW = text.measureText(count) + 20 * u;
+        label(c, ellipsize(z.optString("name"), in.right - back.right - 24 * u - countW, 34 * u, title),
+                back.right + 20 * u, back.centerY() + 12 * u, 34 * u, GOLD, Paint.Align.LEFT, title);
+        label(c, count, in.right, back.centerY() + 9 * u, 24 * u, d[1] > 0 && d[0] == d[1] ? GOLD : LABEL,
+                Paint.Align.RIGHT, regular);
+
+        if (guideRowsZone != session.guideZone) {
+            guideRows = guideRows(z);
+            guideRowsZone = session.guideZone;
+        }
+        listRect.set(in.left, back.bottom + 14 * u, in.right, in.bottom);
+        float y = listRect.top - scroll, w = in.width(), box = 32 * u, textX = in.left + box + 18 * u;
+        for (GuideRow r : guideRows) {
+            float h;
+            if (r.kind == GuideRow.HEAD) {
+                h = 62 * u;
+                if (y + h >= listRect.top && y <= listRect.bottom) {
+                    label(c, r.main, in.left, y + 42 * u, fit(r.main, w - 140 * u, 26 * u, bold), GOLD, Paint.Align.LEFT, bold);
+                    if (r.all != null) {
+                        int[] nd = g.count(r.all);
+                        RectF b = new RectF(in.right - 112 * u, y + 12 * u, in.right, y + 54 * u);
+                        deckButton(c, b, false, pressedOn(b), u);
+                        label(c, nd[0] == nd[1] ? "None" : "All", b.centerX(), b.centerY() + 8 * u, 23 * u, TEXT,
+                                Paint.Align.CENTER, bold);
+                        RectF hit = new RectF(b);
+                        if (hit.intersect(listRect)) hits.add(new Hit(hit, () -> {
+                            g.toggleAll(r.all);
+                            invalidate();
+                        }, true));
+                    }
+                }
+            } else if (r.kind == GuideRow.TEXT) {
+                List<String> lines = wrap(r.main, w, 23 * u, regular);
+                h = lines.size() * 31 * u + 12 * u;
+                for (int i = 0; i < lines.size(); i++) {
+                    float ly = y + (i + 1) * 31 * u - 6 * u;
+                    if (ly > listRect.top && ly - 31 * u < listRect.bottom)
+                        label(c, lines.get(i), in.left, ly, 23 * u, r.color, Paint.Align.LEFT, regular);
+                }
+            } else {
+                float tw = in.right - textX;
+                List<String> main = wrap(r.main, tw, 25 * u, regular);
+                List<String> sub = r.sub.isEmpty() ? new ArrayList<>() : wrap(r.sub, tw, 21 * u, regular);
+                h = Math.max(60 * u, 14 * u + main.size() * 32 * u + sub.size() * 27 * u + 10 * u);
+                if (y + h >= listRect.top && y <= listRect.bottom) {
+                    boolean on = g.on(r.key);
+                    RectF b = new RectF(in.left + 4 * u, y + 13 * u, in.left + 4 * u + box, y + 13 * u + box);
+                    paint.setShader(null);
+                    if (on) {
+                        paint.setColor(GOLD);
+                        c.drawRoundRect(b, 6 * u, 6 * u, paint);
+                        label(c, "✓", b.centerX(), b.centerY() + 10 * u, 28 * u, GOLD_INK, Paint.Align.CENTER, bold);
+                    } else {
+                        paint.setStyle(Paint.Style.STROKE);
+                        paint.setStrokeWidth(2 * u);
+                        paint.setColor(FRAME);
+                        c.drawRoundRect(b, 6 * u, 6 * u, paint);
+                        paint.setStyle(Paint.Style.FILL);
+                    }
+                    float ly = y + 10 * u;
+                    for (String line : main) {
+                        ly += 32 * u;
+                        label(c, line, textX, ly - 6 * u, 25 * u, on ? DIM : r.color, Paint.Align.LEFT, regular);
+                    }
+                    for (String line : sub) {
+                        ly += 27 * u;
+                        label(c, line, textX, ly - 5 * u, 21 * u, LABEL, Paint.Align.LEFT, regular);
+                    }
+                    rowLine(c, in.left, in.right, y + h, u);
+                    RectF row = new RectF(in.left, y, in.right, y + h);
+                    if (row.intersect(listRect)) hits.add(new Hit(row, () -> {
+                        g.set(r.key, !g.on(r.key));
+                        invalidate();
+                    }, true));
+                }
+            }
+            y += h;
+        }
+        contentH = y + scroll - listRect.top;
+    }
+
+    private List<GuideRow> guideRows(JSONObject z) {
+        List<GuideRow> rows = new ArrayList<>();
+        rows.add(new GuideRow(GuideRow.TEXT, z.optString("story"), "", null, TEXT, null));
+        List<String[]> dots = GuideData.dots(z);
+        if (!dots.isEmpty()) {
+            rows.add(new GuideRow(GuideRow.HEAD, dots.size() > 1 ? "Map dots — " + dots.size() : "Map dot", "", null, GOLD, null));
+            for (String[] dot : dots) rows.add(new GuideRow(GuideRow.CHECK, dot[1], dot[2], "m:" + dot[0], TEXT, null));
+        }
+        if (z.optBoolean("isVeldt"))
+            rows.add(new GuideRow(GuideRow.TEXT, "No chests or hidden items here. The Veldt has no bestiary entries of its "
+                    + "own: it is where you re-fight (and finally kill) normal enemies you already met.", "", null, DIM, null));
+        JSONArray recruits = z.optJSONArray("recruits");
+        if (recruits != null && recruits.length() > 0) {
+            List<String> names = new ArrayList<>();
+            for (int i = 0; i < recruits.length(); i++) names.add(recruits.optString(i));
+            rows.add(new GuideRow(GuideRow.HEAD, "Recruits here", "", null, GOLD, null));
+            rows.add(new GuideRow(GuideRow.TEXT, String.join(", ", names), "", null, TEXT, null));
+        }
+        for (String[] kind : new String[][]{{"espers", "Espers (Magicite)"}, {"lores", "Lores here"}}) {
+            JSONArray a = z.optJSONArray(kind[0]);
+            if (a == null || a.length() == 0) continue;
+            rows.add(new GuideRow(GuideRow.HEAD, kind[1] + " — " + a.length(), "", null, GOLD, null));
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.optJSONObject(i);
+                rows.add(new GuideRow(GuideRow.TEXT, o.optString("name") + ": " + o.optString("where"), "", null, TEXT, null));
+                if (!o.optString("warn").isEmpty())
+                    rows.add(new GuideRow(GuideRow.TEXT, "Warning: " + o.optString("warn"), "", null, HP_LOW, null));
+            }
+        }
+        lootRows(rows, z, "t", "chests", "chestNote", "Treasure chests");
+        lootRows(rows, z, "h", "hidden", "hiddenNote", "Hidden items");
+        JSONArray enemies = z.optJSONArray("enemies");
+        if (enemies != null && enemies.length() > 0) {
+            int bosses = 0;
+            for (int i = 0; i < enemies.length(); i++) if (enemies.optJSONObject(i).optBoolean("boss")) bosses++;
+            rows.add(new GuideRow(GuideRow.HEAD, "Bestiary — " + enemies.length() + (enemies.length() == 1 ? " entry" : " entries")
+                    + (bosses > 0 ? " · " + bosses + (bosses == 1 ? " boss" : " bosses") : ""), "", null, GOLD,
+                    GuideData.keys(z, "e")));
+            for (int i = 0; i < enemies.length(); i++) {
+                JSONObject e = enemies.optJSONObject(i);
+                List<String> tags = new ArrayList<>();
+                if (e.optBoolean("boss")) tags.add("Boss");
+                if (e.optBoolean("missable")) tags.add("Missable");
+                if (!e.optString("lore").isEmpty()) tags.add("Lore: " + e.optString("lore"));
+                String where = e.optString("area", e.optString("region"));
+                if (!where.isEmpty()) tags.add(where);
+                if (!e.optString("note").isEmpty()) tags.add(e.optString("note"));
+                rows.add(new GuideRow(GuideRow.CHECK, "#" + e.optInt("n") + "  " + e.optString("name"), String.join(" · ", tags),
+                        "e:" + e.optInt("n"), e.optBoolean("missable") ? HP_LOW : e.optBoolean("boss") ? GOLD : TEXT, null));
+            }
+        }
+        return rows;
+    }
+
+    private void lootRows(List<GuideRow> rows, JSONObject z, String prefix, String field, String noteField, String title) {
+        JSONObject note = z.optJSONObject(noteField);
+        JSONArray a = z.optJSONArray(field);
+        if (a == null || a.length() == 0) return;
+        rows.add(new GuideRow(GuideRow.HEAD, title + " — " + a.length(), "", null, GOLD, GuideData.keys(z, prefix)));
+        if (note != null && !note.optString("note").isEmpty())
+            rows.add(new GuideRow(GuideRow.TEXT, note.optString("note"), "", null, HP_LOW, null));
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject o = a.optJSONObject(i);
+            List<String> tags = new ArrayList<>();
+            if (o.optBoolean("missable")) tags.add("Missable");
+            if (o.optBoolean("revisit")) tags.add("Revisit");
+            if (!o.optString("room").isEmpty()) tags.add(o.optString("room"));
+            if (!o.optString("find").isEmpty()) tags.add(o.optString("find"));
+            rows.add(new GuideRow(GuideRow.CHECK, o.optString("content"), String.join(" · ", tags),
+                    prefix + ":" + z.optString("id") + ":" + i, o.optBoolean("missable") ? HP_LOW : TEXT, null));
+        }
+    }
+
+    /** Word-wrapped lines of s that fit width at this size. */
+    private List<String> wrap(String s, float width, float size, Typeface face) {
+        text.setTypeface(face);
+        text.setTextSize(size);
+        List<String> out = new ArrayList<>();
+        int i = 0, len = s.length();
+        while (i < len) {
+            int end = i + Math.max(1, text.breakText(s, i, len, true, width, null));
+            if (end < len) {
+                int space = s.lastIndexOf(' ', end);
+                if (space > i) end = space;
+            }
+            out.add(s.substring(i, end).trim());
+            i = end;
+            while (i < len && s.charAt(i) == ' ') i++;
+        }
+        return out;
     }
 
     private void viewRoute(int id) {

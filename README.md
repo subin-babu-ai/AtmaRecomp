@@ -45,6 +45,8 @@ See the [engineering log](docs/NOTES.md) for development and device testing note
   screen. It stays on from battle to battle until you turn it off, and plays battles at 4×.
 - On a dual-screen device, a second screen with the party live: levels, HP and MP, status, gil
   and steps, and a deck of buttons (Menu, Save, Load, Battle speed, Battles, Auto).
+- A Guide tab on the second screen with a zone-by-zone 100% checklist (bestiary, chests, hidden
+  items, map dots), from the fan-made [FF6 100% guide](https://ffvi-perfect-run.web.app/). It works offline.
 - Automatic checks for newer stable releases on GitHub, with a setting to turn them off.
 
 ## Features in pictures
@@ -254,6 +256,7 @@ The build uses no Steam game files on the PC.
 .\tools\setup.ps1
 python tools\prepare_device_kit.py
 python tools\prepare_atma_previews.py "path\to\Atma Weapon.exe"
+python tools\prepare_guide.py
 cd android
 .\gradlew.bat assembleDebug
 adb install -r app\build\outputs\apk\debug\AtmaRecomp-debug.apk
@@ -265,6 +268,9 @@ Run `tools/prepare_device_kit.py` again after changing the runtime or lift tools
 installation that uses a custom application ID, build with `-PatmaApplicationId=<installed-id>` and
 the same signing key. For local debugging with an existing three-module `gen/`, `assembleDebug -Pff6DesktopLift` embeds that desktop lift.
 The desktop-lift APK contains code generated from your copy of the game and is for private use.
+`tools/prepare_guide.py` downloads the checklist from the fan-made
+[FF6 100% guide](https://ffvi-perfect-run.web.app/) for the companion's Guide tab, so the tab works offline.
+That data is not committed. Ask the guide's author before you publish an APK that contains it.
 
 ## Known limitations
 

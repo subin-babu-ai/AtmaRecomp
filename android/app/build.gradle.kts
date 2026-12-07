@@ -10,6 +10,7 @@ val installedAppId = providers.gradleProperty("atmaApplicationId")
 val deviceKit = file("../../build/device-kit")
 // Atma Weapon 2026.2.2's preview pictures, from the release (tools/prepare_atma_previews.py)
 val atmaPreviews = file("../../build/atma-previews")
+val guideData = file("../../build/guide")
 
 android {
     namespace = "com.ff6recomp"
@@ -32,6 +33,7 @@ android {
     // SDL2's Android glue (SDLActivity and friends), from the pinned checkout (tools/setup.ps1)
     sourceSets["main"].java.srcDir("../../external/SDL2/android-project/app/src/main/java")
     sourceSets["main"].assets.srcDir(atmaPreviews.resolve("assets"))
+    sourceSets["main"].assets.srcDir(guideData.resolve("assets"))
     if (!desktopLift) {
         sourceSets["main"].jniLibs.srcDir(deviceKit.resolve("jniLibs"))
         sourceSets["main"].assets.srcDir(deviceKit.resolve("assets"))
@@ -83,6 +85,15 @@ val checkAtmaPreviews by tasks.registering {
     }
 }
 tasks.named("preBuild").configure { dependsOn(checkAtmaPreviews) }
+
+val checkGuide by tasks.registering {
+    doLast {
+        check(guideData.resolve("assets/guide.json").isFile) {
+            "Run python tools/prepare_guide.py from the repository root before building the APK."
+        }
+    }
+}
+tasks.named("preBuild").configure { dependsOn(checkGuide) }
 
 dependencies {
     // .7z mod archives (Atma Weapon's format): Apache Commons Compress (Apache-2.0) with XZ for
