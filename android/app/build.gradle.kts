@@ -19,6 +19,8 @@ android {
 
     defaultConfig {
         applicationId = installedAppId.getOrElse("com.ff6recomp")
+        // another ID installs beside the original, so its icon gets a name of its own
+        manifestPlaceholders["appLabel"] = if (applicationId == "com.ff6recomp") "AtmaRecomp" else "AtmaRecomp Guide"
         minSdk = 29
         targetSdk = 36
         versionCode = 7
