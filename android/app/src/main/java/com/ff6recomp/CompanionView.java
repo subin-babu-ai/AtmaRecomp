@@ -127,6 +127,8 @@ final class CompanionView extends View {
         volatile GuideData guide;
         int guideZone = -1;                      // the Guide tab's open zone, -1 for the zone list
         float guideListScroll;
+        int guideMap = -1;                       // the map the Guide last matched a zone for
+        String world;                            // "WoB" or "WoR", from the last world map seen
         private boolean loading;
 
         void load(String gameDir, String profile) {
@@ -259,6 +261,8 @@ final class CompanionView extends View {
             if (done == battleRequest && !result.isEmpty()) note(result);
         }
         updateRoute();
+        int at = state.optInt("map", -1);
+        if (at == 0 || at == 1) session.world = at == 0 ? "WoB" : "WoR";
         invalidate();
     }
 
@@ -460,6 +464,7 @@ final class CompanionView extends View {
     }
 
     private void show(int view) {
+        if (view == TAB_GUIDE) session.guideMap = -1;   // open where the party is
         if (session.tab != view) {
             session.tab = view;
             scroll = 0;
@@ -1090,11 +1095,24 @@ final class CompanionView extends View {
             empty(c, in, "Loading the guide…", u);
         } else if (g.zones == null || g.zones.length() == 0) {
             empty(c, in, "No guide data: run tools/prepare_guide.py and rebuild", u);
-        } else if (session.guideZone >= 0 && session.guideZone < g.zones.length()) {
-            drawGuideZone(c, in, g, g.zones.optJSONObject(session.guideZone), u);
         } else {
-            drawGuideList(c, in, g, u);
+            followParty(g);
+            if (session.guideZone >= 0 && session.guideZone < g.zones.length())
+                drawGuideZone(c, in, g, g.zones.optJSONObject(session.guideZone), u);
+            else drawGuideList(c, in, g, u);
         }
+    }
+
+    /** On entering an area (or opening the tab) the Guide shows its zone; ticking inside one never moves it. */
+    private void followParty(GuideData g) {
+        int at = state.optInt("map", -1);
+        if (at == session.guideMap || at <= 1 || battle()) return;     // the world maps have no zone of their own
+        session.guideMap = at;
+        int z = g.zoneFor(session.data.place(at), session.world);
+        if (z < 0 || z == session.guideZone) return;
+        if (session.guideZone < 0) session.guideListScroll = scroll;
+        session.guideZone = z;
+        scroll = 0;
     }
 
     private static int pct(int[] nd) {

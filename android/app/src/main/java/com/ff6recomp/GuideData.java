@@ -131,6 +131,58 @@ final class GuideData {
         return count(all);
     }
 
+    /** Words too common in place names to tell two places apart. */
+    private static final Set<String> COMMON = new HashSet<>(java.util.Arrays.asList("the", "castle", "cave", "house",
+            "tower", "world", "room", "river", "falls", "island", "mansion", "stable", "cabin", "first", "visit", "open",
+            "balance", "ruin", "overworld", "terrain", "imperial", "capital", "post", "for", "and", "engine", "to", "on",
+            "of", "mt", "mount", "mountain", "dragon"));
+    /** The game's names for places the guide calls otherwise (FF6.exe's English place names). */
+    private static final String[][] ALIASES = {{"Dreamscape", "Cyan's Dream"}, {"Crumbling House", "Collapsing House"},
+            {"Crescent Mountain Cave", "Mooncrescent Cave"}, {"Imperial Palace", "Vector"}};
+
+    /** A name's words: lower case, apostrophes dropped, a plural's s too ("Cultists'" is "cultist"). */
+    static List<String> words(String s) {
+        List<String> out = new ArrayList<>();
+        for (String w : s.toLowerCase(java.util.Locale.ROOT).replace("'", "").replace("’", "").split("[^a-z0-9]+")) {
+            if (w.isEmpty()) continue;
+            out.add(w.length() > 4 && w.endsWith("s") ? w.substring(0, w.length() - 1) : w);
+        }
+        return out;
+    }
+
+    /** How well a place's name fits one of a zone's names: 100 the same, 10 a shared telling word, 0 none. */
+    static int fit(String place, String name) {
+        List<String> a = words(place), b = words(name);
+        if (a.isEmpty()) return 0;
+        if (a.equals(b)) return 100;
+        int n = 0;
+        for (String w : a) if (!COMMON.contains(w) && b.contains(w)) n += 10;
+        return n;
+    }
+
+    /** The zone for where the party is: zones whose name or map dots fit the place, in the world last
+     *  seen (null: either), the earliest unfinished first, then the closest fit. -1 when none fits. */
+    int zoneFor(String place, String world) {
+        for (String[] a : ALIASES) if (place.startsWith(a[0])) place = a[1];
+        int best = -1;
+        long bestRank = Long.MIN_VALUE;
+        for (int i = 0; zones != null && i < zones.length(); i++) {
+            JSONObject z = zones.optJSONObject(i);
+            if (world != null && !world.equals(z.optString("world"))) continue;
+            int score = fit(place, z.optString("name"));
+            for (String[] d : dots(z)) score = Math.max(score, fit(place, d[1]));
+            if (score == 0) continue;
+            int[] done = zoneDone(z);
+            boolean open = done[1] == 0 || done[0] < done[1];
+            long rank = (open ? 1L << 40 : 0) + ((long) score << 16) - i;
+            if (rank > bestRank) {
+                bestRank = rank;
+                best = i;
+            }
+        }
+        return best;
+    }
+
     /** Bestiary, chests, hidden items and map dots across the game, as {ticked, total}. */
     int[][] progress() {
         List<List<String>> by = new ArrayList<>();
