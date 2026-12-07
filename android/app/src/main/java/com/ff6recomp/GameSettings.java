@@ -87,8 +87,8 @@ final class GameSettings {
             new String[] {"As the game plays", "", "", "Fastest"});
 
     /** Times the experience battles give (FF6_EXP). */
-    static final Choice EXP = new Choice("exp_multiplier", 1, new int[] {1, 2, 3, 4},
-            new String[] {"1×", "2×", "3×", "4×"},
+    static final Choice EXP = new Choice("exp_multiplier", 1, new int[] {1, 2, 5, 10},
+            new String[] {"1×", "2×", "5×", "10×"},
             new String[] {"As the game gives it", "", "", "Quickest levels"});
 
     /** Minutes of play between autosaves; 0 off. The old setting was a switch (GameActivity.EXTRA_AUTOSAVE). */

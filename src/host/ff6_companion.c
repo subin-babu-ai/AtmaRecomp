@@ -496,7 +496,7 @@ void ff6_companion_install(void) {
     }
     const char *exp = getenv("FF6_EXP");
     if (exp && *exp) {
-        g_exp = atoi(exp) < 1 ? 1 : atoi(exp) > 4 ? 4 : atoi(exp);
+        g_exp = atoi(exp) < 1 ? 1 : atoi(exp) > 10 ? 10 : atoi(exp);
         if (g_exp > 1) ff6_log("experience: %dx", g_exp);
     }
     /* the launcher's Battle speed: the speed this session starts with */
