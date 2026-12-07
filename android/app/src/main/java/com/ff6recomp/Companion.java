@@ -5,6 +5,7 @@ import android.app.Presentation;
 import android.content.Context;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -16,6 +17,10 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 
 /**
  * A {@link Presentation} showing a {@link CompanionView} on a secondary display.
@@ -102,6 +107,7 @@ final class Companion implements DisplayManager.DisplayListener {
     private void dismiss() {
         if (panel == null) return;
         panel.view.stop();
+        if (panel.web != null) panel.web.destroy();
         panel.dismiss();
         panel = null;
     }
@@ -110,12 +116,51 @@ final class Companion implements DisplayManager.DisplayListener {
     @Override public void onDisplayRemoved(int id) { update(); }
     @Override public void onDisplayChanged(int id) { update(); }
 
+    /** The Guide tab's page; links elsewhere stay unopened so nothing leaves the second screen. */
+    static final String GUIDE_URL = "https://ffvi-perfect-run.web.app/";
+
     private final class Panel extends Presentation {
         final CompanionView view;
+        final FrameLayout root;
+        WebView web;                                // made on the Guide tab's first showing, kept with its scroll
 
         Panel(Context outer, Display display) {
             super(outer, display);
             view = new CompanionView(getContext(), snapshots, session, commands);
+            root = new FrameLayout(getContext());
+            root.addView(view);
+            // called from onDraw: lay out on the next frame, and only when the place changed
+            view.guide = r -> view.post(() -> placeGuide(r));
+        }
+
+        private void placeGuide(android.graphics.RectF r) {
+            if (r == null) {
+                if (web != null) web.setVisibility(View.GONE);
+                return;
+            }
+            if (web == null) {
+                web = new WebView(getContext());
+                web.getSettings().setJavaScriptEnabled(true);
+                web.getSettings().setDomStorageEnabled(true);   // the guide keeps its checklist in localStorage
+                web.setBackgroundColor(0);
+                web.setWebViewClient(new WebViewClient() {
+                    @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
+                        return !Uri.parse(GUIDE_URL).getHost().equals(req.getUrl().getHost());
+                    }
+                });
+                web.loadUrl(GUIDE_URL);
+                root.addView(web, new FrameLayout.LayoutParams(0, 0));
+            }
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) web.getLayoutParams();
+            int x = Math.round(r.left), y = Math.round(r.top), w = Math.round(r.width()), h = Math.round(r.height());
+            if (lp.leftMargin != x || lp.topMargin != y || lp.width != w || lp.height != h) {
+                lp.leftMargin = x;
+                lp.topMargin = y;
+                lp.width = w;
+                lp.height = h;
+                web.setLayoutParams(lp);
+            }
+            web.setVisibility(View.VISIBLE);
         }
 
         @Override
@@ -124,7 +169,7 @@ final class Companion implements DisplayManager.DisplayListener {
             Window w = getWindow();
             w.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                     | (keepOn ? WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON : 0));
-            setContentView(view);
+            setContentView(root);
             hideBars(w);
             preferFastestMode(w);
             view.start();

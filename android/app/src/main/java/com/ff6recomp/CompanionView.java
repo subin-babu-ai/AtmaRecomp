@@ -37,7 +37,8 @@ import java.util.Map;
  * Tabs: Overview (the touch battle menu in combat; the map on the
  * world map; items in fields: tap one, then who gets it, and the game uses it), Party (a member's
  * stats, gear and esper), Map (the route walked this session), Items, Key items and Extras (the
- * boosters and the collections the game keeps: espers, Bushido, Blitzes, Lores, Rages, Dances).
+ * boosters and the collections the game keeps: espers, Bushido, Blitzes, Lores, Rages, Dances) and
+ * Guide (the ffvi-perfect-run.web.app 100% checklist, in a WebView that Companion lays over the panel).
  *
  * The game thread writes a JSON snapshot ten times a second (src/host/ff6_companion.c); this view
  * polls it on the UI thread and redraws when it changes. It shares the launcher's navy panels,
@@ -72,8 +73,8 @@ final class CompanionView extends View {
     private static final String[] STATS = {"Vigor", "Speed", "Stamina", "Magic"};
 
     static final int TAB_AUTO = 0, TAB_PARTY = 1, TAB_MAP = 2, TAB_ITEMS = 3, TAB_KEYS = 4, TAB_EXTRAS = 5,
-            SHOW_JOURNAL = 6, SHOW_FOES = 7, SHOW_BATTLE = 8;
-    private static final String[] TABS = {"Overview", "Party", "Map", "Items", "Key items", "Extras"};
+            TAB_GUIDE = 6, SHOW_JOURNAL = 7, SHOW_FOES = 8, SHOW_BATTLE = 9;
+    private static final String[] TABS = {"Overview", "Party", "Map", "Items", "Key items", "Extras", "Guide"};
     private static final int CMD_MENU = 0, CMD_SAVE = 1, CMD_LOAD = 2, CMD_SPEED = 3, CMD_BATTLES = 4,
             CMD_AUTO = 5;
     private static final String[] DECK = {"Menu", "Save", "Load", "Battle speed", "Battles", "Auto"};
@@ -115,6 +116,8 @@ final class CompanionView extends View {
     private int scrolledView = -1;
     private int battleRequest, battleDone;
     private int pickItem = -1;                    // the field item waiting for who gets it
+    /** Where the Guide tab's web page goes (Companion places a WebView there); null hides it. */
+    java.util.function.Consumer<RectF> guide = r -> { };
 
     static final class Session {
         final Map<Integer, Route> routes = new LinkedHashMap<>();
@@ -311,6 +314,7 @@ final class CompanionView extends View {
         listRect.setEmpty();
         c.drawColor(Ff6Menu.BACKDROP);
         if (!ready()) {
+            guide.accept(null);
             label(c, "Companion", w / 2, h / 2 - 18 * u, 46 * u, GOLD, Paint.Align.CENTER, title);
             label(c, "Start or load a game to see your party.", w / 2, h / 2 + 35 * u,
                     26 * u, DIM, Paint.Align.CENTER, regular);
@@ -398,6 +402,7 @@ final class CompanionView extends View {
             scroll = 0;
         }
         RectF in = new RectF(panel.left + 20 * u, panel.top + 16 * u, panel.right - 20 * u, panel.bottom - 16 * u);
+        guide.accept(view == TAB_GUIDE ? new RectF(panel.left + 6 * u, panel.top + 6 * u, panel.right - 6 * u, panel.bottom - 6 * u) : null);
         c.save();
         c.clipRect(panel.left + 4 * u, panel.top + 4 * u, panel.right - 4 * u, panel.bottom - 4 * u);
         contentH = 0;
@@ -410,6 +415,9 @@ final class CompanionView extends View {
             case TAB_KEYS: drawKeys(c, in, u); break;
             case TAB_EXTRAS: drawExtras(c, in, u); break;
             case SHOW_JOURNAL: drawJournal(c, in, u); break;
+            case TAB_GUIDE:                      // shows until the page covers it
+                label(c, "Loading the guide…", in.centerX(), in.centerY(), 28 * u, DIM, Paint.Align.CENTER, regular);
+                break;
         }
         c.restore();
         if (pickItem >= 0) {
