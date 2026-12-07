@@ -19,6 +19,7 @@
  *                against a save that has any)
  *   $1F6E        the random-encounter counter: steps add to it and a battle resets it. A
  *                battle starts when a random byte is below its high byte (encounters_frame)
+ *   $2F35-$2F37  the battle's experience (exp_frame); the battle shares it out when it is won
  *   battle RAM   filled with 0xFF outside battle. $3A76 is the number of party members fighting;
  *                entities 0-3 are the party (by battle slot), 4-9 the monsters: $33A8 monster
  *                ID, $3BF4 HP, $3C08 MP, $3C1C max HP, $3C30 max MP (16-bit each)
@@ -128,7 +129,7 @@ static int g_launch_ready, g_launch_swapped, g_launch_answered;
 /* The panel's settings: requested on the UI thread, applied on the game thread. g_boost: the
  * launcher's autoload runs the whole game this fast until the chosen save is loaded. */
 static atomic_int g_battle_speed = 1, g_want_encounters = 100, g_want_save, g_boost = 1;
-static int g_speed = 1, g_encounters = 100, g_done_save;
+static int g_speed = 1, g_encounters = 100, g_done_save, g_exp = 1;
 static uint32_t g_save_revision;
 static const char *g_save_error = "";
 static double g_periods[FRAME_MODES];
@@ -493,6 +494,11 @@ void ff6_companion_install(void) {
         int r = atoi(rate);
         atomic_store(&g_want_encounters, r < 0 ? 0 : r > 400 ? 400 : r);
     }
+    const char *exp = getenv("FF6_EXP");
+    if (exp && *exp) {
+        g_exp = atoi(exp) < 1 ? 1 : atoi(exp) > 4 ? 4 : atoi(exp);
+        if (g_exp > 1) ff6_log("experience: %dx", g_exp);
+    }
     /* the launcher's Battle speed: the speed this session starts with */
     const char *speed = getenv("FF6_BATTLE_SPEED");
     if (speed && *speed) {
@@ -743,6 +749,26 @@ static void encounters_frame(void) {
     last = set;
 }
 
+/* Battles give g_exp times the experience: each rise of the battle's experience total (a
+ * monster defeated) is scaled before the battle shares it out among the party. */
+
+static void exp_frame(void) {
+    static uint32_t last;
+    if (g_exp <= 1) return;
+    if (!in_battle()) {
+        last = 0;
+        return;
+    }
+    uint32_t now = MEM16(SNES(0x2F35)) | (uint32_t)MEM8(SNES(0x2F37)) << 16, set = now;
+    if (now > last && now - last <= 0xFFFF * 6) {          /* monsters give 16-bit experience */
+        set = last + (now - last) * (uint32_t)g_exp;
+        if (set > 0xFFFFFF) set = 0xFFFFFF;
+        MEM16(SNES(0x2F35)) = (uint16_t)set;
+        MEM8(SNES(0x2F37)) = (uint8_t)(set >> 16);
+    }
+    last = set;
+}
+
 /* Once per presented frame, on the game thread: the panel's settings, and a new snapshot ten
  * times a second at 60 fps. */
 static atomic_int g_can_save;
@@ -760,6 +786,7 @@ void ff6_companion_frame(void) {
     if (speed != g_speed) apply_speed(speed, boost > 1 || boosted ? "loading" : "battle");
     boosted = boost > 1;
     encounters_frame();                         /* the launcher's setting, with or without the panel */
+    exp_frame();
     ff6_battle_menu_frame();
     int save = atomic_load(&g_want_save);
     if (save != g_done_save) {                  /* between frames: the state is consistent */

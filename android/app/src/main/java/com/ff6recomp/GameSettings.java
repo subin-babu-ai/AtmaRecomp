@@ -86,6 +86,11 @@ final class GameSettings {
             new String[] {"1×", "2×", "3×", "4×"},
             new String[] {"As the game plays", "", "", "Fastest"});
 
+    /** Times the experience battles give (FF6_EXP). */
+    static final Choice EXP = new Choice("exp_multiplier", 1, new int[] {1, 2, 3, 4},
+            new String[] {"1×", "2×", "3×", "4×"},
+            new String[] {"As the game gives it", "", "", "Quickest levels"});
+
     /** Minutes of play between autosaves; 0 off. The old setting was a switch (GameActivity.EXTRA_AUTOSAVE). */
     static final Choice AUTOSAVE = new Choice("autosave_minutes", 1, new int[] {1, 5, 10, 0},
             new String[] {"Every minute", "Every 5 minutes", "Every 10 minutes", "Off"},
@@ -112,6 +117,7 @@ final class GameSettings {
                 .putExtra(TOUCH_OPACITY.key, TOUCH_OPACITY.get(p))
                 .putExtra(TOUCH_HAPTICS, p.getBoolean(TOUCH_HAPTICS, true))
                 .putExtra(BATTLE_SPEED.key, BATTLE_SPEED.get(p))
+                .putExtra(EXP.key, EXP.get(p))
                 .putExtra(AUTOSAVE.key, autosaveMinutes(p))
                 .putExtra(VOLUME.key, VOLUME.get(p));
     }
@@ -186,7 +192,7 @@ final class GameSettings {
 
     /** Everything above back to its default (Settings' Restore default settings). */
     static void clear(SharedPreferences.Editor e) {
-        for (Choice c : new Choice[] {RESOLUTION, SCREEN_OFF, TOUCH_SIZE, TOUCH_OPACITY, BATTLE_SPEED, AUTOSAVE, VOLUME})
+        for (Choice c : new Choice[] {RESOLUTION, SCREEN_OFF, TOUCH_SIZE, TOUCH_OPACITY, BATTLE_SPEED, EXP, AUTOSAVE, VOLUME})
             e.remove(c.key);
         e.remove(SHOW_FPS).remove(TOUCH_HAPTICS).remove(GameActivity.EXTRA_AUTOSAVE);
     }

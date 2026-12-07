@@ -408,6 +408,8 @@ public final class GameActivity extends SDLActivity {
                         getIntent().getBooleanExtra(EXTRA_AUTOSAVE, true) ? 1 : 0)), true);
             if (android.system.Os.getenv("FF6_BATTLE_SPEED") == null)
                 android.system.Os.setenv("FF6_BATTLE_SPEED", String.valueOf(getIntent().getIntExtra(GameSettings.BATTLE_SPEED.key, 1)), true);
+            if (android.system.Os.getenv("FF6_EXP") == null)
+                android.system.Os.setenv("FF6_EXP", String.valueOf(getIntent().getIntExtra(GameSettings.EXP.key, 1)), true);
             if (android.system.Os.getenv("FF6_VOLUME") == null)
                 android.system.Os.setenv("FF6_VOLUME", String.valueOf(getIntent().getIntExtra(GameSettings.VOLUME.key, 100)), true);
             if (android.system.Os.getenv("FF6_ENCOUNTERS") == null)

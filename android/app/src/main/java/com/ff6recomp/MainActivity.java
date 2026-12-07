@@ -1264,6 +1264,7 @@ public final class MainActivity extends Activity implements PlayJob.Listener {
                 choice(GameSettings.BATTLE_SPEED));
         option(list, "Random battles", "How often they happen. The second screen changes it in play",
                 encounterOptions());
+        option(list, "Experience", "Times the EXP each battle gives", choice(GameSettings.EXP));
         option(list, "Autosave", "Keeps the Autosave in Save States up to date while you play", autosaveOptions());
 
         section(list, "Sound");
