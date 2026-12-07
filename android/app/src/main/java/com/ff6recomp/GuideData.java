@@ -28,6 +28,8 @@ final class GuideData {
     final int bestiaryTotal;
     private final SharedPreferences prefs;
     private final Set<String> checks;
+    /** Bestiary number to {main.obb entry, bytes} of its picture (assets/guide_faces.tsv). */
+    final java.util.Map<Integer, int[]> faces = new java.util.HashMap<>();
 
     private GuideData(JSONObject data, SharedPreferences prefs) {
         zones = data == null ? null : data.optJSONArray("zones");
@@ -46,7 +48,18 @@ final class GuideData {
         } catch (IOException | org.json.JSONException ignored) {
             // the tab says how to add it
         }
-        return new GuideData(data, c.getSharedPreferences("ff6guide", Context.MODE_PRIVATE));
+        GuideData g = new GuideData(data, c.getSharedPreferences("ff6guide", Context.MODE_PRIVATE));
+        try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(
+                c.getAssets().open("guide_faces.tsv"), StandardCharsets.UTF_8))) {
+            for (String line; (line = r.readLine()) != null; ) {
+                String[] f = line.split("\t");
+                if (line.startsWith("#") || f.length < 3) continue;
+                g.faces.put(Integer.parseInt(f[0]), new int[]{Integer.parseInt(f[1]), Integer.parseInt(f[2])});
+            }
+        } catch (IOException | NumberFormatException ignored) {
+            // the bestiary without pictures
+        }
+        return g;
     }
 
     synchronized boolean on(String key) {

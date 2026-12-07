@@ -53,6 +53,7 @@ final class CompanionArt {
 
     private final ExecutorService loader = Executors.newSingleThreadExecutor();
     private final Map<Integer, Portrait> faces = new HashMap<>();
+    private final Map<Integer, Portrait> monsters = new HashMap<>();   // by main.obb entry
     private final Set<Integer> requested = new HashSet<>();
     private final List<File> overlays = new ArrayList<>();
     private final File obb;
@@ -79,6 +80,30 @@ final class CompanionArt {
             Portrait loaded = visiblePortrait(bitmap);
             synchronized (this) {
                 if (loaded != null) faces.put(gfx, loaded);
+            }
+            if (loaded != null) done.run();
+        });
+        return null;
+    }
+
+    /** A bestiary picture by main.obb entry (assets/guide_faces.tsv), like face(). Mods' copies are not
+     *  looked up: the entry's name is not known, only its place in the Steam release's main.obb. */
+    synchronized Portrait monster(int entry, int bytes, Runnable done) {
+        Portrait cached = monsters.get(entry);
+        if (cached != null || !requested.add(-1 - entry)) return cached;
+        loader.execute(() -> {
+            Bitmap bitmap = null;
+            if (obb != null && obb.isFile()) {
+                try (ObbReader r = new ObbReader(obb)) {
+                    byte[] png = r.read(entry, bytes);
+                    if (png != null) bitmap = BitmapFactory.decodeByteArray(png, 0, png.length);
+                } catch (IOException | RuntimeException ignored) {
+                    // no picture
+                }
+            }
+            Portrait loaded = visiblePortrait(bitmap);
+            synchronized (this) {
+                if (loaded != null) monsters.put(entry, loaded);
             }
             if (loaded != null) done.run();
         });

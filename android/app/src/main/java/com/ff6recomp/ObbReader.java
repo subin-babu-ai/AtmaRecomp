@@ -71,6 +71,16 @@ final class ObbReader implements Closeable {
         return d;
     }
 
+    /** The decoded bytes of entry i, or null unless it holds exactly `bytes` (another release's main.obb). */
+    byte[] read(int i, int bytes) throws IOException {
+        if (i < 0 || i >= size.length || size[i] != bytes) return null;
+        byte[] d = new byte[bytes];
+        f.seek(offset[i] & 0xFFFFFFFFL);
+        f.readFully(d);
+        decode(d);
+        return d;
+    }
+
     /** FF6.exe 0x004400A0: the keystream over whole dwords, then the remaining bytes. */
     static void decode(byte[] d) {
         ByteBuffer b = ByteBuffer.wrap(d).order(ByteOrder.LITTLE_ENDIAN);

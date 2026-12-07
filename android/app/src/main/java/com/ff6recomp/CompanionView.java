@@ -1072,6 +1072,7 @@ final class CompanionView extends View {
         final int kind, color;
         final String main, sub, key;
         final List<String> all;
+        int face = -1;                           // a bestiary entry's number, for its picture
 
         GuideRow(int kind, String main, String sub, String key, int color, List<String> all) {
             this.kind = kind;
@@ -1201,10 +1202,11 @@ final class CompanionView extends View {
                         label(c, lines.get(i), in.left, ly, 23 * u, r.color, Paint.Align.LEFT, regular);
                 }
             } else {
-                float tw = in.right - textX;
+                int[] face = r.face < 0 || session.art == null ? null : g.faces.get(r.face);
+                float pic = face == null ? 0 : 96 * u, tx = textX + pic, tw = in.right - tx;
                 List<String> main = wrap(r.main, tw, 25 * u, regular);
                 List<String> sub = r.sub.isEmpty() ? new ArrayList<>() : wrap(r.sub, tw, 21 * u, regular);
-                h = Math.max(60 * u, 14 * u + main.size() * 32 * u + sub.size() * 27 * u + 10 * u);
+                h = Math.max(face == null ? 60 * u : pic + 12 * u, 14 * u + main.size() * 32 * u + sub.size() * 27 * u + 10 * u);
                 if (y + h >= listRect.top && y <= listRect.bottom) {
                     boolean on = g.on(r.key);
                     RectF b = new RectF(in.left + 4 * u, y + 13 * u, in.left + 4 * u + box, y + 13 * u + box);
@@ -1220,14 +1222,18 @@ final class CompanionView extends View {
                         c.drawRoundRect(b, 6 * u, 6 * u, paint);
                         paint.setStyle(Paint.Style.FILL);
                     }
+                    if (face != null) {
+                        CompanionArt.Portrait p = session.art.monster(face[0], face[1], this::postInvalidate);
+                        if (p != null) p.draw(c, new RectF(textX - 8 * u, y + 6 * u, textX - 8 * u + pic, y + 6 * u + pic), bitmapPaint);
+                    }
                     float ly = y + 10 * u;
                     for (String line : main) {
                         ly += 32 * u;
-                        label(c, line, textX, ly - 6 * u, 25 * u, on ? DIM : r.color, Paint.Align.LEFT, regular);
+                        label(c, line, tx, ly - 6 * u, 25 * u, on ? DIM : r.color, Paint.Align.LEFT, regular);
                     }
                     for (String line : sub) {
                         ly += 27 * u;
-                        label(c, line, textX, ly - 5 * u, 21 * u, LABEL, Paint.Align.LEFT, regular);
+                        label(c, line, tx, ly - 5 * u, 21 * u, LABEL, Paint.Align.LEFT, regular);
                     }
                     rowLine(c, in.left, in.right, y + h, u);
                     RectF row = new RectF(in.left, y, in.right, y + h);
@@ -1289,8 +1295,10 @@ final class CompanionView extends View {
                 String where = e.optString("area", e.optString("region"));
                 if (!where.isEmpty()) tags.add(where);
                 if (!e.optString("note").isEmpty()) tags.add(e.optString("note"));
-                rows.add(new GuideRow(GuideRow.CHECK, "#" + e.optInt("n") + "  " + e.optString("name"), String.join(" · ", tags),
-                        "e:" + e.optInt("n"), e.optBoolean("missable") ? HP_LOW : e.optBoolean("boss") ? GOLD : TEXT, null));
+                GuideRow row = new GuideRow(GuideRow.CHECK, "#" + e.optInt("n") + "  " + e.optString("name"), String.join(" · ", tags),
+                        "e:" + e.optInt("n"), e.optBoolean("missable") ? HP_LOW : e.optBoolean("boss") ? GOLD : TEXT, null);
+                row.face = e.optInt("n");
+                rows.add(row);
             }
         }
         return rows;
